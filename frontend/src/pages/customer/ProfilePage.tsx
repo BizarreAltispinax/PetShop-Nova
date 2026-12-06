@@ -1,20 +1,22 @@
 import React, { useEffect, useState } from 'react';
-import { Edit2, KeyRound, MapPin, Plus, PowerOff, User as UserIcon } from 'lucide-react';
+import { Edit2, KeyRound, MapPin, Plus, PowerOff, Star, Trash2, User as UserIcon } from 'lucide-react';
 import { useDb } from '../../store/db';
 import { useApi } from '../../hooks/useApi';
 import { api, mensajeError } from '../../api/client';
-import { Cliente, Direccion } from '../../types';
-import { formatCRC, toYmd } from '../../utils/format';
-import { AlertBanner, Button, ConfirmModal, Input } from '../../components/ui/DesignSystemKit';
+import { Cliente, Direccion, MiResena } from '../../types';
+import { formatCRC, formatDate, toYmd } from '../../utils/format';
+import { AlertBanner, Button, ConfirmModal, Input, Modal, SafeImage, StarRating, Textarea } from '../../components/ui/DesignSystemKit';
 import { AddressModal } from '../../components/AddressModal';
 
 // Perfil del cliente: sp_Cliente_Obtener / sp_Cliente_Actualizar, cambio de contraseña
-// (la API verifica la actual con bcrypt) y direcciones (sp_Direccion_*).
+// (la API verifica la actual con bcrypt), direcciones (sp_Direccion_*) y reseñas propias
+// (sp_Resena_ListarPorCliente / Actualizar / Eliminar: solo puede tocar las suyas).
 export const ProfilePage: React.FC = () => {
   const { esCliente, addToast, recargarSesion, recargarCarrito } = useDb();
   const perfil = useApi<Cliente>(esCliente ? '/mi/perfil' : null);
   const direcciones = useApi<Direccion[]>(esCliente ? '/mi/direcciones' : null);
-  const [tab, setTab] = useState<'datos' | 'seguridad' | 'direcciones'>('datos');
+  const resenas = useApi<MiResena[]>(esCliente ? '/mi/resenas' : null);
+  const [tab, setTab] = useState<'datos' | 'seguridad' | 'direcciones' | 'resenas'>('datos');
 
   const [nombre, setNombre] = useState('');
   const [apellidos, setApellidos] = useState('');
@@ -32,6 +34,13 @@ export const ProfilePage: React.FC = () => {
   const [addrModalOpen, setAddrModalOpen] = useState(false);
   const [editingAddr, setEditingAddr] = useState<Direccion | null>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<Direccion | null>(null);
+
+  const [editingReview, setEditingReview] = useState<MiResena | null>(null);
+  const [reviewStars, setReviewStars] = useState(5);
+  const [reviewText, setReviewText] = useState('');
+  const [reviewErr, setReviewErr] = useState<string | null>(null);
+  const [guardandoResena, setGuardandoResena] = useState(false);
+  const [deleteReview, setDeleteReview] = useState<MiResena | null>(null);
 
   useEffect(() => {
     if (perfil.datos) {
@@ -90,21 +99,55 @@ export const ProfilePage: React.FC = () => {
     }
   };
 
+  const abrirEdicionResena = (r: MiResena) => {
+    setEditingReview(r);
+    setReviewStars(r.calificacion);
+    setReviewText(r.comentario ?? '');
+    setReviewErr(null);
+  };
+
+  const guardarResena = async () => {
+    if (!editingReview) return;
+    setReviewErr(null);
+    setGuardandoResena(true);
+    try {
+      await api.put(`/mi/resenas/${editingReview.idResena}`, { calificacion: reviewStars, comentario: reviewText.trim() || null });
+      addToast('success', 'Reseña actualizada');
+      setEditingReview(null);
+      await resenas.recargar();
+    } catch (err) {
+      setReviewErr(mensajeError(err));
+    } finally {
+      setGuardandoResena(false);
+    }
+  };
+
+  const eliminarResena = async (r: MiResena) => {
+    try {
+      await api.delete(`/mi/resenas/${r.idResena}`);
+      addToast('success', 'Reseña eliminada');
+      await resenas.recargar();
+    } catch (err) {
+      addToast('error', 'No se pudo eliminar la reseña', mensajeError(err));
+    }
+  };
+
   return (
     <div className="max-w-[1000px] mx-auto px-6 py-8 space-y-6">
       <div>
         <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">Mi perfil</h1>
-        <p className="text-sm text-slate-500">Administre sus datos personales, seguridad y direcciones de entrega</p>
+        <p className="text-sm text-slate-500">Administre sus datos personales, seguridad, direcciones de entrega y reseñas</p>
       </div>
 
       {perfil.error && <AlertBanner variant="error">{perfil.error}</AlertBanner>}
 
       <div className="bg-white rounded-[12px] border border-slate-200 overflow-hidden">
-        <div className="flex border-b border-slate-200 bg-slate-50 px-6">
+        <div className="flex border-b border-slate-200 bg-slate-50 px-6 overflow-x-auto">
           {[
             { id: 'datos', label: 'Datos personales', icon: UserIcon },
             { id: 'seguridad', label: 'Seguridad', icon: KeyRound },
             { id: 'direcciones', label: 'Mis direcciones', icon: MapPin },
+            { id: 'resenas', label: 'Mis reseñas', icon: Star },
           ].map((t) => {
             const Icon = t.icon;
             return (
@@ -219,8 +262,87 @@ export const ProfilePage: React.FC = () => {
               </div>
             </div>
           )}
+
+          {tab === 'resenas' && (
+            <div className="space-y-5">
+              <p className="text-sm text-slate-600">
+                Puede reseñar los productos que ya recibió desde la página de cada producto. Aquí puede corregir o eliminar sus reseñas.
+              </p>
+
+              {resenas.error && <AlertBanner variant="error">{resenas.error}</AlertBanner>}
+              {!resenas.cargando && (resenas.datos ?? []).length === 0 && (
+                <p className="text-sm text-slate-500">Todavía no ha escrito reseñas.</p>
+              )}
+
+              <div className="divide-y divide-slate-100">
+                {(resenas.datos ?? []).map((r) => (
+                  <div key={r.idResena} className="py-4 flex flex-col sm:flex-row sm:items-start gap-4">
+                    <SafeImage src={r.urlImagen ?? undefined} alt={r.nombreProducto} className="w-16 h-16 rounded-[8px] object-cover border border-slate-200 shrink-0" />
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <div className="font-bold text-slate-900">{r.nombreProducto}</div>
+                      <div className="flex items-center gap-2 text-xs text-slate-500">
+                        <StarRating value={r.calificacion} />
+                        <span>
+                          {r.sku} · {formatDate(r.fecha)}
+                        </span>
+                      </div>
+                      {r.comentario && <p className="text-sm text-slate-700">{r.comentario}</p>}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Button size="sm" variant="secondary" onClick={() => abrirEdicionResena(r)}>
+                        <Edit2 className="w-3.5 h-3.5" /> Editar
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => setDeleteReview(r)} className="text-red-600 hover:text-red-700 hover:bg-red-50">
+                        <Trash2 className="w-3.5 h-3.5" /> Eliminar
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
+
+      <Modal
+        open={Boolean(editingReview)}
+        onClose={() => setEditingReview(null)}
+        title={`Editar reseña · ${editingReview?.nombreProducto ?? ''}`}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setEditingReview(null)}>
+              Cancelar
+            </Button>
+            <Button variant="primary" loading={guardandoResena} onClick={() => void guardarResena()}>
+              Guardar
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          {reviewErr && <AlertBanner variant="error">{reviewErr}</AlertBanner>}
+          <div className="space-y-1.5">
+            <span className="text-sm font-semibold text-slate-700">Calificación</span>
+            <div>
+              <StarRating value={reviewStars} onChange={setReviewStars} readOnly={false} size="lg" />
+            </div>
+          </div>
+          <Textarea label="Comentario" value={reviewText} onChange={(e) => setReviewText(e.target.value)} maxLength={500} rows={4} />
+        </div>
+      </Modal>
+
+      <ConfirmModal
+        open={Boolean(deleteReview)}
+        onClose={() => setDeleteReview(null)}
+        onConfirm={() => {
+          if (deleteReview) void eliminarResena(deleteReview);
+          setDeleteReview(null);
+        }}
+        title="Eliminar reseña"
+        message={`¿Seguro que desea eliminar su reseña de "${deleteReview?.nombreProducto ?? ''}"?`}
+        confirmLabel="Eliminar"
+        variant="danger"
+      />
 
       <AddressModal
         open={addrModalOpen}

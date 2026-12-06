@@ -135,6 +135,18 @@ export interface Resena {
   fecha: string;
 }
 
+// Reseña propia del cliente (sp_Resena_ListarPorCliente)
+export interface MiResena {
+  idResena: number;
+  idProducto: number;
+  sku: string;
+  nombreProducto: string;
+  urlImagen: string | null;
+  calificacion: number;
+  comentario: string | null;
+  fecha: string;
+}
+
 export interface ProductoDetalle {
   producto: ProductoFicha;
   imagenes: ImagenProducto[];

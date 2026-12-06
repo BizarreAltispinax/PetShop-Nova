@@ -169,13 +169,12 @@ router.get('/pedidos/:id', async (req, res) => {
 
 // POST /api/mi/pedidos/:id/cancelar  { motivo? }
 router.post('/pedidos/:id/cancelar', async (req, res) => {
-  const idPedido = entero(req.params.id, 'id');
-  // sp_Pedido_Cancelar no recibe el cliente: primero se confirma que el pedido es suyo
-  await detallePedido(idPedido, req.usuario.idCliente);
+  // Con @idCliente el SP valida que el pedido sea del cliente (error 50040 si no)
   await ejecutar('dbo.sp_Pedido_Cancelar', {
-    idPedido: [sql.Int, idPedido],
+    idPedido: [sql.Int, entero(req.params.id, 'id')],
     idUsuario: [sql.Int, req.usuario.idUsuario],
     motivo: [sql.NVarChar(150), texto(req.body?.motivo) || undefined],
+    idCliente: idCli(req),
   });
   res.json({ mensaje: 'Pedido cancelado. El inventario fue devuelto.' });
 });
@@ -196,6 +195,33 @@ router.post('/resenas', async (req, res) => {
     { idResena: sql.Int },
   );
   res.status(201).json({ idResena: salida.idResena });
+});
+
+// GET /api/mi/resenas  -> reseñas propias
+router.get('/resenas', async (req, res) => {
+  const { filas } = await ejecutar('dbo.sp_Resena_ListarPorCliente', { idCliente: idCli(req) });
+  res.json(filas);
+});
+
+// PUT /api/mi/resenas/:id  { calificacion, comentario? }
+router.put('/resenas/:id', async (req, res) => {
+  const b = req.body ?? {};
+  await ejecutar('dbo.sp_Resena_Actualizar', {
+    idResena: [sql.Int, entero(req.params.id, 'id')],
+    idCliente: idCli(req),
+    calificacion: [sql.TinyInt, entero(b.calificacion, 'calificacion')],
+    comentario: [sql.NVarChar(500), texto(b.comentario) || null],
+  });
+  res.json({ mensaje: 'Reseña actualizada.' });
+});
+
+// DELETE /api/mi/resenas/:id
+router.delete('/resenas/:id', async (req, res) => {
+  await ejecutar('dbo.sp_Resena_Eliminar', {
+    idResena: [sql.Int, entero(req.params.id, 'id')],
+    idCliente: idCli(req),
+  });
+  res.json({ mensaje: 'Reseña eliminada.' });
 });
 
 export default router;

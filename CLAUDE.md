@@ -59,11 +59,11 @@ docs/
 sql/
   01_esquema.sql        base, 27 tablas, constraints, índices (re-ejecutable: borra y crea)
   02_datos.sql          datos de prueba conciliados
-  03_procedimientos.sql 52 procedimientos + fn_PromocionVigente + login app_petshop
+  03_procedimientos.sql 55 procedimientos + fn_PromocionVigente + login app_petshop
   04_vistas.sql         4 vistas
   05_triggers.sql       2 triggers de auditoría multi-fila
   06_reportes.sql       sp_R01…sp_R10, sp_Dashboard_Indicadores, sp_Auditoria_Listar
-  07_pruebas.sql        las 10 pruebas de la sección 10 (PASÓ/FALLÓ + resumen) y evidencia de índices
+  07_pruebas.sql        las 10 pruebas de la sección 10 + conciliación C1 (PASÓ/FALLÓ + resumen) y evidencia de índices
   docs/
     Diccionario_de_datos_-_Proyecto_Programado_II.docx
     Diagrama_ER.drawio
@@ -114,7 +114,7 @@ esta computadora) el 2026-11-27. Error corregido: en `sp_Pedido_Confirmar` la va
 |---|---|
 | Diccionario de datos y diagrama ER | Listos (corregidos) |
 | `01_esquema.sql` a `06_reportes.sql` | Ejecutados y probados en SQL Server |
-| `07_pruebas.sql` | Listo: 10 de 10 PASÓ (27/11/2026, dos ejecuciones seguidas) |
+| `07_pruebas.sql` | Reescrito (el original no quedó en el repositorio). Pendiente: ejecutarlo en SQL Server y guardar la captura del RESUMEN |
 | Backend | Listo y probado contra la BD con `app_petshop` |
 | Frontend | Conectado a la API: sin datos simulados ni reglas de negocio en el navegador |
 | README raíz (manual de instalación, ejecución y demostración) | Listo |
@@ -187,7 +187,9 @@ Errores de negocio: `THROW` 50001–50099 con mensaje en español listo para mos
 - Inventario: `sp_Inventario_RegistrarMovimiento` (OUTPUT), `sp_Inventario_Listar`,
   `sp_Inventario_AlertaBajoMinimo`, `sp_Inventario_Movimientos` (kardex con saldo acumulado).
 - Reseñas: `sp_Resena_Crear` (solo si compró y recibió; una por cliente y producto),
-  `sp_Resena_ListarPorProducto`.
+  `sp_Resena_ListarPorProducto`, y las propias del cliente: `sp_Resena_ListarPorCliente`,
+  `sp_Resena_Actualizar`, `sp_Resena_Eliminar` (validan que la reseña sea suya; error 50092).
+- Códigos de error: cada número es una sola regla; los reportes usan 50095 (R7) y 50096 (R8).
 - Seguridad (final del archivo): login `app_petshop` + rol `rol_aplicacion` con
   `GRANT EXECUTE ON SCHEMA::dbo` y sin permisos sobre tablas. Requiere autenticación mixta.
 
@@ -222,8 +224,8 @@ Vistas (`04_vistas.sql`): `vw_CatalogoDisponible`, `vw_ExistenciasBajas`,
 - `useUTC: false` en `mssql`: las fechas viajan en hora local, como `SYSDATETIME()`.
 - La API **no valida reglas de negocio**: solo tipos de datos. Las reglas son de los SP.
 - Sesión con JWT (`Authorization: Bearer`). El rol se valida en el servidor. En `/api/mi/...`
-  el `idCliente` sale del token. Antes de `sp_Pedido_Cancelar` (que no recibe cliente), la ruta
-  del cliente llama `sp_Pedido_ObtenerDetalle` con `@idCliente` para comprobar que el pedido es suyo.
+  el `idCliente` sale del token. La ruta del cliente llama `sp_Pedido_Cancelar` con `@idCliente`:
+  el SP comprueba que el pedido sea suyo (50040); el administrador lo llama sin cliente.
 - Errores: `THROW` 50001–50099 → 400 `{ error, codigo }`; restricciones de la BD (547, 2601, 2627) → 400 con el
   nombre de la restricción; sin sesión 401; rol incorrecto 403;
   BD caída 503; pendientes 501.

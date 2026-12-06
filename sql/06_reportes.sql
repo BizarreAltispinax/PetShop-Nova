@@ -223,7 +223,7 @@ BEGIN
     SET NOCOUNT ON;
 
     IF @agrupacion NOT IN ('P', 'C')
-        THROW 50090, N'La agrupación debe ser P (producto) o C (categoría).', 1;
+        THROW 50095, N'La agrupación debe ser P (producto) o C (categoría).', 1;
 
     IF @agrupacion = 'P'
         SELECT v.idProducto AS id, v.nombreProducto AS nombre, v.nombreCategoria AS detalle,
@@ -261,7 +261,7 @@ BEGIN
     SET NOCOUNT ON;
 
     IF @desde IS NOT NULL AND @hasta IS NOT NULL AND @hasta < @desde
-        THROW 50091, N'La fecha "hasta" no puede ser anterior a la fecha "desde".', 1;
+        THROW 50096, N'La fecha "hasta" no puede ser anterior a la fecha "desde".', 1;
 
     SELECT c.idCliente,
            CONCAT(c.nombreCliente, N' ', c.apellidos) AS cliente,
@@ -368,13 +368,21 @@ GO
    Dashboard: indicadores del mes, ventas de los últimos 6 meses,
    5 pedidos más recientes y productos bajo mínimo.
    Resultados: 1) KPIs  2) ventas por mes  3) pedidos recientes  4) alertas
+   Sin @fecha se usa el mes en curso; si todavía no tiene ventas (por
+   ejemplo, los primeros días del mes) se muestra el último mes con ventas.
    --------------------------------------------------------------------- */
 CREATE OR ALTER PROCEDURE dbo.sp_Dashboard_Indicadores
-    @fecha DATE = NULL      -- mes a mostrar; por defecto el actual
+    @fecha DATE = NULL      -- mes a mostrar; por defecto el actual (o el último con ventas)
 AS
 BEGIN
     SET NOCOUNT ON;
-    IF @fecha IS NULL SET @fecha = CAST(SYSDATETIME() AS DATE);
+    IF @fecha IS NULL
+    BEGIN
+        SET @fecha = CAST(SYSDATETIME() AS DATE);
+        IF NOT EXISTS (SELECT 1 FROM dbo.vw_VentasDetalle
+                       WHERE fechaPedido >= DATEFROMPARTS(YEAR(@fecha), MONTH(@fecha), 1))
+            SELECT @fecha = ISNULL(CAST(MAX(fechaPedido) AS DATE), @fecha) FROM dbo.vw_VentasDetalle;
+    END;
 
     DECLARE @inicioMes DATE = DATEFROMPARTS(YEAR(@fecha), MONTH(@fecha), 1);
     DECLARE @finMes    DATE = DATEADD(MONTH, 1, @inicioMes);

@@ -4,6 +4,7 @@ import { useDb } from '../../store/db';
 import { useApi } from '../../hooks/useApi';
 import { ESTADOS_PEDIDO, OrderStatus } from '../../types';
 import { exportToCSV, formatCRC, formatDate, MESES_CORTOS } from '../../utils/format';
+import { exportToXLSX } from '../../utils/xlsx';
 import { AlertBanner, Button, Input, OrderStatusBadge, Select, TableSkeleton } from '../../components/ui/DesignSystemKit';
 
 // Cada reporte se calcula en SQL Server con su procedimiento (sql/06_reportes.sql).
@@ -143,8 +144,9 @@ export const AdminReportsPage: React.FC = () => {
     } else {
       t = tablas[activo]();
     }
-    const ext = formato === 'csv' ? 'csv' : 'xls.csv';
-    exportToCSV(`PetShopNova_${activo}_${new Date().toISOString().slice(0, 10)}.${ext}`, t.encabezados, t.filas);
+    const archivo = `PetShopNova_${activo}_${new Date().toISOString().slice(0, 10)}`;
+    if (formato === 'csv') exportToCSV(`${archivo}.csv`, t.encabezados, t.filas);
+    else exportToXLSX(`${archivo}.xlsx`, `Reporte ${activo}`, t.encabezados, t.filas);
     addToast('success', `Reporte ${activo} exportado`, `Archivo ${formato.toUpperCase()} generado con ${t.filas.length} filas.`);
   };
 

@@ -6,7 +6,8 @@
    Convenciones
    - Todos los procedimientos son parametrizados (nada de SQL dinámico).
    - Errores de negocio: THROW con números 50001-50099 y mensaje en español,
-     listo para mostrarse en la aplicación.
+     listo para mostrarse en la aplicación. Cada número identifica una sola
+     regla (50095 y 50096 los usan los reportes de 06_reportes.sql).
    - Procedimientos con transacción explícita (TRY...CATCH, BEGIN TRAN,
      COMMIT / ROLLBACK, THROW): sp_Pedido_Confirmar, sp_Pedido_Cancelar,
      sp_Pedido_CambiarEstado, sp_Inventario_RegistrarMovimiento,
@@ -1347,11 +1348,14 @@ GO
 
 /* CANCELACIÓN (solo antes del envío)
    El UPDATE solo cambia el estado si TransicionEstado permite pasar a Cancelado.
-   Un segundo intento no encuentra la fila: falla y NO devuelve stock otra vez. */
+   Un segundo intento no encuentra la fila: falla y NO devuelve stock otra vez.
+   @idCliente: si se indica (cancelación desde la cuenta del cliente), el pedido
+   debe ser suyo; el administrador lo llama sin cliente. */
 CREATE OR ALTER PROCEDURE dbo.sp_Pedido_Cancelar
     @idPedido  INT,
     @idUsuario INT,
-    @motivo    NVARCHAR(150) = N'Cancelación solicitada'
+    @motivo    NVARCHAR(150) = N'Cancelación solicitada',
+    @idCliente INT = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -1359,6 +1363,10 @@ BEGIN
     DECLARE @estadoActual INT, @msg NVARCHAR(400);
 
     BEGIN TRY
+        IF @idCliente IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM dbo.Pedido WHERE idPedido = @idPedido AND idCliente = @idCliente)
+            THROW 50040, N'El pedido no existe o no pertenece al cliente.', 1;
+
         EXEC sys.sp_set_session_context @key = N'idUsuario', @value = @idUsuario;
 
         BEGIN TRANSACTION;
@@ -1718,6 +1726,62 @@ BEGIN
             THROW 50001, N'Ya existe una reseña suya para este producto (restricción UQ_Resena_ClienteProducto).', 1;
         THROW;
     END CATCH
+END;
+GO
+
+/* Reseñas propias: el cliente ve, corrige o borra solo las suyas.
+   La reseña no tiene registros que dependan de ella, por eso se permite el
+   borrado físico (la política de desactivación lógica es para entidades con historial). */
+CREATE OR ALTER PROCEDURE dbo.sp_Resena_ListarPorCliente
+    @idCliente INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT r.idResena, r.idProducto, p.sku, p.nombreProducto, img.url AS urlImagen,
+           r.calificacion, r.comentario, r.fecha
+    FROM dbo.Resena r
+    JOIN dbo.Producto p ON p.idProducto = r.idProducto
+    OUTER APPLY (SELECT TOP (1) ip.url FROM dbo.ImagenProducto ip
+                 WHERE ip.idProducto = p.idProducto ORDER BY ip.esPrincipal DESC, ip.idImagen) img
+    WHERE r.idCliente = @idCliente
+    ORDER BY r.fecha DESC, r.idResena DESC;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_Resena_Actualizar
+    @idResena     INT,
+    @idCliente    INT,
+    @calificacion TINYINT,
+    @comentario   NVARCHAR(500) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;   -- un error de restricción detiene el SP (no sigue al chequeo de @@ROWCOUNT)
+    IF @calificacion IS NULL OR @calificacion NOT BETWEEN 1 AND 5
+        THROW 50090, N'La calificación debe estar entre 1 y 5.', 1;
+
+    UPDATE dbo.Resena
+    SET calificacion = @calificacion,
+        comentario   = NULLIF(LTRIM(RTRIM(@comentario)), N''),
+        fecha        = SYSDATETIME()
+    WHERE idResena = @idResena AND idCliente = @idCliente;
+
+    IF @@ROWCOUNT = 0
+        THROW 50092, N'La reseña no existe o no pertenece al cliente.', 1;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_Resena_Eliminar
+    @idResena  INT,
+    @idCliente INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    DELETE FROM dbo.Resena WHERE idResena = @idResena AND idCliente = @idCliente;
+
+    IF @@ROWCOUNT = 0
+        THROW 50092, N'La reseña no existe o no pertenece al cliente.', 1;
 END;
 GO
 

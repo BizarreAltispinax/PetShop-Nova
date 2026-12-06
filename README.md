@@ -54,9 +54,10 @@ Comprobaciones antes de que llegue el profesor:
 - [ ] Están abiertas **dos** ventanas de consulta en SSMS para la prueba de concurrencia (sección 8.10).
 - [ ] La terminal de la API está visible: ahí aparecen los errores si algo falla.
 
-> **Ojo con la fecha:** la promoción "Black Friday" termina el 30/11/2026 y el dashboard muestra
-> el mes en curso. El 4 de diciembre el dashboard arrancará en ₡0 hasta que se haga una compra:
-> conviene empezar la demostración con una compra (sección 8.1).
+> **Ojo con la fecha:** la promoción "Black Friday" termina el 30/11/2026. El dashboard muestra el
+> mes en curso; si todavía no tiene ventas (los datos de prueba llegan hasta noviembre), muestra el
+> último mes con ventas, y el mes aparece en el encabezado. Después de la primera compra ya muestra
+> el mes actual.
 
 ---
 
@@ -106,7 +107,7 @@ en orden y sin correcciones manuales:
 | `04_vistas.sql` | 4 vistas |
 | `05_triggers.sql` | 2 triggers de auditoría (multi-fila) |
 | `06_reportes.sql` | Reportes R1–R10, dashboard y auditoría |
-| `07_pruebas.sql` | Las 10 pruebas obligatorias de la sección 10 del enunciado (antes, acción, esperado, obtenido y PASÓ/FALLÓ) y evidencia de índices; ver sección 8 |
+| `07_pruebas.sql` | Las 10 pruebas obligatorias de la sección 10 del enunciado (antes, acción, esperado, obtenido y PASÓ/FALLÓ), la conciliación final del inventario y evidencia de índices; ver sección 8 |
 
 ### Opción A: SSMS
 Abrir cada archivo **en orden** y ejecutarlo (F5). Al final de cada uno aparece el mensaje
@@ -224,7 +225,22 @@ Los demás clientes son `*@correo-demo.cr` (los correos están en `sql/02_datos.
 ### Ruta de reproducción automática: `sql/07_pruebas.sql`
 Ejecuta las 10 pruebas y la evidencia de índices de una sola vez. Cada prueba muestra los datos
 iniciales (ANTES), la acción (el procedimiento que se llama), el resultado esperado, el obtenido
-(DESPUÉS) y **PASÓ / FALLÓ**. Al final hay una tabla **RESUMEN** con las 10.
+(DESPUÉS) y **PASÓ / FALLÓ**. Al final hay una tabla **RESUMEN** con las 10 pruebas (P1–P10) y una
+comprobación más, **C1**: después de todo, la existencia de cada producto sigue siendo igual a la
+suma de sus movimientos.
+
+| Prueba | Qué hace |
+|---|---|
+| P1 | Compra del cliente 2 (PSN-004 x1, PSN-014 x2): existencias, detalle, SALIDA y pago |
+| P2 | Cliente 20 con PSN-049 agotado: error 50085 y ROLLBACK completo (el carrito sigue activo) |
+| P3 | Cliente 20 con PSN-012 (con stock) y PSN-049 (sin stock): ninguno cambia |
+| P4 | Pedido nuevo del cliente 3: cancelación con reintegro y segundo intento rechazado (50050) |
+| P5 | Entregado → Pendiente y Confirmado → Entregado: error 50041 |
+| P6 | Precio del producto 1 +10 % con `sp_Producto_Actualizar`: el detalle histórico no cambia (luego se restaura) |
+| P7 | Marca y correo duplicados: 50001 desde los SP y 2627 con un INSERT directo |
+| P8 | +5 % a *Snacks y premios* en un solo UPDATE: una fila de auditoría por producto (luego se restaura) |
+| P9 | `sp_R01_TopClientes` contra una consulta escrita de nuevo sobre las tablas |
+| P10 | Clientes 18 y 19 compran el último PSN-050: uno sí, el otro 50085, existencia 0 |
 
 - **SSMS:** abrir `sql/07_pruebas.sql` y ejecutar (F5). Las tablas salen en *Resultados* y los textos
   (esperado / obtenido / resultado) en *Mensajes*.
@@ -253,8 +269,8 @@ Detalles:
   y cuántas veces los ha usado la aplicación (`sys.dm_db_index_usage_stats`). En el encabezado de esa
   sección del archivo están los pasos para verlo también en el plan de ejecución (Ctrl+M).
 
-Resultado obtenido el 27/11/2026 en SQL Server Express (`localhost\SQLEXPRESS`): **10 de 10 PASÓ**,
-también en una segunda ejecución seguida.
+Resultado obtenido: *(anotar aquí la fecha, la instancia y el resumen después de ejecutarlo, y guardar
+la captura de la tabla RESUMEN como evidencia)*.
 
 ### Demostración manual desde la página
 Para cada prueba se indica cómo hacerla desde la página y cómo verificarla en SSMS.
@@ -419,7 +435,10 @@ falló con el error 50085.)
   (`vw_ExistenciasBajas`, `sp_Inventario_AlertaBajoMinimo`).
 - **Kardex:** Inventario → *Ver kardex* (saldo acumulado con función de ventana).
 - **Reseñas:** solo de productos comprados y entregados, una por cliente y producto
-  (`sp_Resena_Crear`).
+  (`sp_Resena_Crear`). El cliente las corrige o elimina en *Mi perfil → Mis reseñas*
+  (`sp_Resena_ListarPorCliente`, `sp_Resena_Actualizar`, `sp_Resena_Eliminar`: solo las suyas).
+- **Exportación:** en Reportes, *Exportar CSV* y *Exportar Excel* (un `.xlsx` real, con números como
+  números, encabezado fijo y filtros).
 - **Mínimo privilegio:** con `app_petshop` no se puede leer una tabla directamente, solo ejecutar
   procedimientos. En SSMS, conectado como `app_petshop`, `SELECT * FROM Producto` da error de
   permisos.
@@ -448,7 +467,9 @@ falló con el error 50085.)
 | Tema | Archivo |
 |---|---|
 | Tablas, restricciones, índices | `sql/01_esquema.sql` |
-| Checkout atómico, cancelación, estados | `sql/03_procedimientos.sql` → `sp_Pedido_Confirmar`, `sp_Pedido_Cancelar`, `sp_Pedido_CambiarEstado` |
+| Checkout atómico, cancelación, estados | `sql/03_procedimientos.sql` → `sp_Pedido_Confirmar`, `sp_Pedido_Cancelar` (con `@idCliente` valida que el pedido sea del cliente), `sp_Pedido_CambiarEstado` |
+| Reseñas | `sql/03_procedimientos.sql` → `sp_Resena_Crear`, `sp_Resena_ListarPorCliente`, `sp_Resena_Actualizar`, `sp_Resena_Eliminar` |
+| Pruebas de la sección 10 y evidencia de índices | `sql/07_pruebas.sql` |
 | Regla de promociones (no se acumulan) | `sql/03_procedimientos.sql` → `fn_PromocionVigente` |
 | Login de mínimo privilegio | final de `sql/03_procedimientos.sql` |
 | Vistas | `sql/04_vistas.sql` |

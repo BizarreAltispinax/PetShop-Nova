@@ -63,7 +63,7 @@ con el nombre de la restricción (por ejemplo `CK_Cliente_FechaNac`).
 | `GET/POST /api/mi/carrito` · `PUT/DELETE /api/mi/carrito/:idProducto` | sp_Carrito_* |
 | `POST /api/mi/pedidos` | **sp_Pedido_Confirmar** (checkout atómico) |
 | `GET /api/mi/pedidos` · `/:id` · `POST /:id/cancelar` | sp_Pedido_ListarPorCliente · ObtenerDetalle · Cancelar |
-| `POST /api/mi/resenas` | sp_Resena_Crear |
+| `POST /api/mi/resenas` · `GET` · `PUT /:id` · `DELETE /:id` | sp_Resena_Crear · ListarPorCliente · Actualizar · Eliminar |
 | `/api/admin/clientes` (buscar, ver, `POST` alta, `PUT :id` edición, `PATCH :id/estado`, pedidos, direcciones) | sp_Cliente_* (alta con sp_Cliente_Registrar) |
 | `/api/admin/marcas` · `/categorias` · `/especies` (listar, crear, actualizar) | sp_Marca_* · sp_Categoria_* |
 | `/api/admin/productos` (listar, ver, crear, actualizar, `ajustar-precio`, `:id/imagenes`) | sp_Producto_* · sp_ImagenProducto_Agregar |
