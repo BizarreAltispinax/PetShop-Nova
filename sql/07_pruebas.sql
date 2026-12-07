@@ -122,7 +122,7 @@ BEGIN
     SET NOCOUNT ON;
     DECLARE @idProducto INT, @cantidad INT, @existencia INT, @motivo NVARCHAR(200),
             @i INT = 1, @n INT, @pedidas INT;
-    DECLARE @Lineas TABLE (n INT IDENTITY(1,1), idProducto INT, cantidad INT);
+    DECLARE @LineasPedido TABLE (n INT IDENTITY(1,1), idProducto INT, cantidad INT);
 
     -- 1. Vaciar el carrito activo, línea por línea
     WHILE 1 = 1
@@ -138,14 +138,14 @@ BEGIN
     END;
 
     -- 2. Interpretar las líneas pedidas
-    INSERT INTO @Lineas (idProducto, cantidad)
+    INSERT INTO @LineasPedido (idProducto, cantidad)
     SELECT p.idProducto,
            CAST(SUBSTRING(s.value, CHARINDEX(N':', s.value) + 1, 10) AS INT)
     FROM STRING_SPLIT(@lineas, N',') s
     JOIN PetShopNova.dbo.Producto p
       ON p.sku = LTRIM(RTRIM(LEFT(s.value, CHARINDEX(N':', s.value) - 1)));
 
-    SET @n = (SELECT COUNT(*) FROM @Lineas);
+    SET @n = (SELECT COUNT(*) FROM @LineasPedido);
     SET @pedidas = LEN(@lineas) - LEN(REPLACE(@lineas, N',', N'')) + 1;
     IF @n <> @pedidas
         THROW 50000, N'Prueba 07: algún SKU de la preparación no existe.', 1;
@@ -153,7 +153,7 @@ BEGIN
     -- 3. Agregar cada línea con el procedimiento de la aplicación
     WHILE @i <= @n
     BEGIN
-        SELECT @idProducto = idProducto, @cantidad = cantidad FROM @Lineas WHERE n = @i;
+        SELECT @idProducto = idProducto, @cantidad = cantidad FROM @LineasPedido WHERE n = @i;
         SELECT @existencia = existencia FROM PetShopNova.dbo.Inventario WHERE idProducto = @idProducto;
 
         IF @existencia < @cantidad
